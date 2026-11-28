@@ -437,11 +437,39 @@ type Arg struct {
 }
 
 // CatchAllConfig holds configuration for catch_all remaining arguments.
+// In YAML it accepts either a mapping of options or a bool: `catch_all: true`
+// enables catch-all with defaults, `catch_all: false` is the same as omitting
+// the key.
 type CatchAllConfig struct {
 	Label     string `json:"label,omitempty" yaml:"label,omitempty"`
 	Help      string `json:"help,omitempty" yaml:"help,omitempty"`
 	Required  bool   `json:"required,omitempty" yaml:"required,omitempty"`
 	CatchHelp bool   `json:"catch_help,omitempty" yaml:"catch_help,omitempty"`
+	// disabled records `catch_all: false` so callers can treat it as absent.
+	disabled bool
+}
+
+// enabled reports whether catch_all is configured and not explicitly disabled.
+func (c *CatchAllConfig) enabled() bool { return c != nil && !c.disabled }
+
+func (c *CatchAllConfig) UnmarshalYAML(value *yaml.Node) error {
+	switch value.Tag {
+	case "!!bool":
+		var b bool
+		if err := value.Decode(&b); err != nil {
+			return err
+		}
+		c.disabled = !b
+		return nil
+	case "!!null":
+		c.disabled = true
+		return nil
+	case "!!map":
+		type plain CatchAllConfig
+		return value.Decode((*plain)(c))
+	default:
+		return fmt.Errorf("catch_all must be a bool or a map, got %s", value.Tag)
+	}
 }
 
 // VariableValue is a string that rejects YAML arrays and maps at unmarshal time,

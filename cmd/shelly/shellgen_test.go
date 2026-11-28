@@ -377,6 +377,71 @@ func TestCatchAll(t *testing.T) {
 	}
 }
 
+// TestCatchAllBoolForm: `catch_all: true` enables catch-all, `false` behaves like
+// an omitted key, and the map form still carries its options.
+func TestCatchAllBoolForm(t *testing.T) {
+	cfg := mustParseYAML(t, `
+name: mytool
+commands:
+  - name: run
+    catch_all: true
+`)
+	if !cfg.Commands[0].CatchAll.enabled() {
+		t.Fatal("catch_all: true must enable catch-all")
+	}
+
+	cfg = mustParseYAML(t, `
+name: mytool
+commands:
+  - name: run
+    catch_all: false
+`)
+	if cfg.Commands[0].CatchAll.enabled() {
+		t.Fatal("catch_all: false must behave like an omitted key")
+	}
+
+	cfg = mustParseYAML(t, `
+name: mytool
+commands:
+  - name: run
+    catch_all:
+      label: cmd
+      required: true
+`)
+	ca := cfg.Commands[0].CatchAll
+	if !ca.enabled() || ca.Label != "cmd" || !ca.Required {
+		t.Fatalf("map form not parsed: %+v", ca)
+	}
+
+	var bad ShellyCfg
+	if err := parseYAML([]byte("name: mytool\ncommands:\n  - name: run\n    catch_all: nope\n"), &bad); err == nil {
+		t.Fatal("catch_all: nope must be rejected")
+	}
+
+	// Generation: true emits the catch-all usage token, false does not.
+	dir := t.TempDir()
+	oldwd, _ := os.Getwd()
+	defer os.Chdir(oldwd)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	os.MkdirAll("src", 0o755)
+	cfg = mustParseYAML(t, "name: mytool\ncommands:\n  - name: run\n    catch_all: true\n")
+	if err := cfg.shellGen(); err != nil {
+		t.Fatalf("shellGen: %v", err)
+	}
+	if !strings.Contains(readGenerated(t, "mytool"), "[--] ARGS...") {
+		t.Fatal("catch_all: true must emit the [--] ARGS... usage token")
+	}
+	cfg = mustParseYAML(t, "name: mytool\ncommands:\n  - name: run\n    catch_all: false\n")
+	if err := cfg.shellGen(); err != nil {
+		t.Fatalf("shellGen: %v", err)
+	}
+	if strings.Contains(readGenerated(t, "mytool"), "[--]") {
+		t.Fatal("catch_all: false must not emit a catch-all usage token")
+	}
+}
+
 // TestConflicts: mutually exclusive flags produce error check in generated code.
 func TestConflicts(t *testing.T) {
 	dir := t.TempDir()

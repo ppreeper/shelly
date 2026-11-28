@@ -587,7 +587,7 @@ func (cfg *ShellyCfg) commandUsageLine(disp string, cmd Command) string {
 		}
 	}
 	ca := ""
-	if cmd.CatchAll != nil {
+	if cmd.CatchAll.enabled() {
 		label := strings.ToUpper(cmd.CatchAll.Label)
 		if label == "" {
 			label = "ARGS"
@@ -651,7 +651,7 @@ func (cfg *ShellyCfg) writeUsageBody(b *strings.Builder, n usageNode) {
 			optStr = " [OPTIONS]"
 		}
 		ca := ""
-		if n.catchAll != nil {
+		if n.catchAll.enabled() {
 			label := strings.ToUpper(n.catchAll.Label)
 			if label == "" {
 				label = "ARGS"
@@ -767,7 +767,7 @@ func (cfg *ShellyCfg) writeOptionsHelp(b *strings.Builder, n usageNode) {
 // catch_all rendered as "<label>...").
 func (cfg *ShellyCfg) writeArgumentsHelp(b *strings.Builder, n usageNode) {
 	const indent = "    "
-	if len(n.args) == 0 && n.catchAll == nil {
+	if len(n.args) == 0 && !n.catchAll.enabled() {
 		return
 	}
 	b.WriteString(colorEcho(indent, cfg.UsageColors.Caption, cfg.m("arguments", nil)))
@@ -786,7 +786,7 @@ func (cfg *ShellyCfg) writeArgumentsHelp(b *strings.Builder, n usageNode) {
 		}
 		b.WriteString(fmt.Sprintf("%secho \"\"\n", indent))
 	}
-	if n.catchAll != nil {
+	if n.catchAll.enabled() {
 		label := strings.ToUpper(n.catchAll.Label)
 		if label == "" {
 			label = "ARGS"
@@ -901,7 +901,7 @@ func writeFlagArms(cfg *ShellyCfg, b *strings.Builder, cmd Command, otherArgs st
 // other_args wherever it appears.
 func writeFlagCases(cfg *ShellyCfg, b *strings.Builder, cmd Command, otherArgs string, conjoined bool) {
 	writeFlagArms(cfg, b, cmd, otherArgs, conjoined)
-	if cmd.CatchAll != nil && cmd.CatchAll.CatchHelp {
+	if cmd.CatchAll.enabled() && cmd.CatchAll.CatchHelp {
 		b.WriteString(fmt.Sprintf("      -h|--help) %s=\"${%s} $1\"; shift ;;\n", otherArgs, otherArgs))
 	}
 }
@@ -927,7 +927,7 @@ func (cfg *ShellyCfg) writePositionalCase(b *strings.Builder, cmd Command, other
 	}
 
 	if n == 0 {
-		if cmd.CatchAll != nil {
+		if cmd.CatchAll.enabled() {
 			b.WriteString(fmt.Sprintf("      *) %s=\"${%s} $1\"; shift ;;\n", otherArgs, otherArgs))
 		} else {
 			// No positionals declared: stop parsing (preserve prior behaviour).
@@ -944,7 +944,7 @@ func (cfg *ShellyCfg) writePositionalCase(b *strings.Builder, cmd Command, other
 			b.WriteString(fmt.Sprintf("          %d) %s=\"$1\" ;;\n", i+1, sanitizeVarName(args[i].Name)))
 		}
 		if repeatIdx < 0 {
-			if cmd.CatchAll != nil {
+			if cmd.CatchAll.enabled() {
 				b.WriteString(fmt.Sprintf("          *) %s=\"${%s} $1\" ;;\n", otherArgs, otherArgs))
 			} else {
 				b.WriteString(fmt.Sprintf("          *) echo \"%s\" >&2; %s; exit 1 ;;\n", cfg.m("too_many_arguments", nil, "$1"), usageFunc))
@@ -994,7 +994,7 @@ func (cfg *ShellyCfg) writeRequiredChecks(b *strings.Builder, cmd Command, usage
 		b.WriteString("    exit 1\n")
 		b.WriteString("  fi\n")
 	}
-	if cmd.CatchAll != nil && cmd.CatchAll.Required {
+	if cmd.CatchAll.enabled() && cmd.CatchAll.Required {
 		label := strings.ToUpper(cmd.CatchAll.Label)
 		if label == "" {
 			label = "EXTRA"
@@ -1187,7 +1187,7 @@ func (cfg *ShellyCfg) generateParser(cmd Command, dispatch bool, usageFunc, disp
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("%s_parse() {\n", cmd.Name))
 
-	if cmd.CatchAll != nil {
+	if cmd.CatchAll.enabled() {
 		b.WriteString(fmt.Sprintf("  %s=\"\"\n", otherArgs))
 	}
 	if !dispatch {
@@ -1198,7 +1198,7 @@ func (cfg *ShellyCfg) generateParser(cmd Command, dispatch bool, usageFunc, disp
 	// help is only honoured while it is still the leading token (before any
 	// positional argument is consumed), matching bashly. With catch_help it is
 	// collected into other_args by writeFlagCases instead.
-	if cmd.CatchAll == nil || !cmd.CatchAll.CatchHelp {
+	if !cmd.CatchAll.enabled() || !cmd.CatchAll.CatchHelp {
 		b.WriteString("  if [ \"${1:-}\" = \"-h\" ] || [ \"${1:-}\" = \"--help\" ]; then\n")
 		b.WriteString("    long_usage=yes\n")
 		b.WriteString(fmt.Sprintf("    %s\n", usageFunc))
@@ -1250,7 +1250,7 @@ func (cfg *ShellyCfg) generateParser(cmd Command, dispatch bool, usageFunc, disp
 	b.WriteString("  done\n")
 
 	// catch_all trim
-	if cmd.CatchAll != nil {
+	if cmd.CatchAll.enabled() {
 		b.WriteString(fmt.Sprintf("  %s=\"${%s# }\"\n", otherArgs, otherArgs))
 	}
 
@@ -1912,14 +1912,14 @@ func (cfg *ShellyCfg) generateInspectArgs() string {
 			ctx := merge(pctx, cmd)
 			writeCollector(fb, ctx.flags, ctx.args, ctx.deps)
 			otherVar := ""
-			if cmd.CatchAll != nil {
+			if cmd.CatchAll.enabled() {
 				otherVar = cfg.otherArgsVar()
 			}
 			nodes = append(nodes, node{
 				fb:       fb,
 				envs:     ctx.envs,
 				deps:     ctx.deps,
-				hasOther: cmd.CatchAll != nil,
+				hasOther: cmd.CatchAll.enabled(),
 				otherVar: otherVar,
 			})
 			walk(cp, ctx, cmd.Commands)
