@@ -27,7 +27,7 @@ var defaultMessages = map[string]string{
 	"subcommands":                   "Subcommands:",
 	"examples":                      "Examples:",
 	"environment_variables":         "Environment Variables:",
-	"group":                         "%{group} Commands:",
+	"group":                         "%{group}:",
 	"additional_arguments":          "Additional arguments:",
 	"private_commands":              "Private Commands:",
 	"private_options":               "Private Options:",
