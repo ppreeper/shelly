@@ -1930,6 +1930,52 @@ func TestValidateSemantics(t *testing.T) {
 	}
 }
 
+// TestValidateValueKeysRequireArg: keys that only apply to value flags are
+// rejected on boolean flags, where they would be ignored or overwrite the
+// flag's "1".
+func TestValidateValueKeysRequireArg(t *testing.T) {
+	cfg := &ShellyCfg{
+		Name: "mytool",
+		Flags: []Flag{
+			{Long: "--root-mode", Allowed: []string{"dev", "prod"}},
+		},
+		Commands: []Command{
+			{Name: "run", Flags: []Flag{
+				{Long: "--mode", Default: "dev"},
+				{Long: "--kind", Validate: "not_empty"},
+				{Long: "--tag", Repeatable: true, Unique: true},
+			}},
+		},
+	}
+	errs := cfg.validateSemantics()
+	for _, want := range []string{"--root-mode", "allowed", "--mode", "default", "--kind", "validate", "--tag", "unique"} {
+		found := false
+		for _, e := range errs {
+			if strings.Contains(e, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected error mentioning %q, got: %v", want, errs)
+		}
+	}
+
+	ok := &ShellyCfg{
+		Name: "mytool",
+		Commands: []Command{
+			{Name: "run", Flags: []Flag{
+				{Long: "--mode", Arg: "mode", Allowed: []string{"dev", "prod"}, Default: "dev"},
+				{Long: "--tag", Arg: "tag", Repeatable: true, Unique: true},
+				{Long: "--verbose", Repeatable: true},
+			}},
+		},
+	}
+	if errs := ok.validateSemantics(); len(errs) != 0 {
+		t.Fatalf("unexpected errors for value flags: %v", errs)
+	}
+}
+
 // TestExtensibleDelegate: extensible: "git" delegates unknown commands to git.
 func TestExtensibleDelegate(t *testing.T) {
 	dir := t.TempDir()
@@ -4687,6 +4733,68 @@ commands:
 			t.Fatalf("-o out.txt: err=%v out=%s", err, out)
 		}
 	})
+}
+
+// TestFlagMissingArgument: a value flag at the end of the line reports a clean
+// error instead of shifting past the end of the argument vector.
+func TestFlagMissingArgument(t *testing.T) {
+	dir := t.TempDir()
+	oldwd, _ := os.Getwd()
+	defer os.Chdir(oldwd)
+	os.Chdir(dir)
+	os.MkdirAll("src", 0o755)
+
+	yaml := `
+name: myapp
+version: 1.0.0
+commands:
+  - name: download
+    args:
+      - name: source
+    flags:
+      - long: --output
+        short: -o
+        arg: file
+      - long: --tag
+        arg: tag
+        repeatable: true
+`
+	var cfg ShellyCfg
+	if err := parseYAML([]byte(yaml), &cfg); err != nil {
+		t.Fatalf("parseYAML: %v", err)
+	}
+	os.WriteFile("src/download_command.sh",
+		[]byte(`echo "output=[$output] tag=[$tag]"`+"\n"), 0o644)
+	if err := cfg.shellGen(); err != nil {
+		t.Fatalf("shellGen: %v", err)
+	}
+
+	for _, args := range [][]string{
+		{"download", "--output"},
+		{"download", "-o"},
+		{"download", "--tag"},
+	} {
+		out, err := exec.Command("sh", append([]string{"./myapp"}, args...)...).CombinedOutput()
+		if err == nil {
+			t.Fatalf("%v: expected failure, got %s", args, out)
+		}
+		if !strings.Contains(string(out), args[1]+" requires an argument") {
+			t.Fatalf("%v: expected clean error, got %s", args, out)
+		}
+		if strings.Contains(string(out), "can't shift") {
+			t.Fatalf("%v: leaked shift error: %s", args, out)
+		}
+	}
+
+	// the space-separated and inline forms still parse values normally
+	out := runGenerated(t, "./myapp", "download", "--output", "x.txt", "src")
+	if !strings.Contains(out, "output=[x.txt]") {
+		t.Fatalf("--output x.txt: %s", out)
+	}
+	out = runGenerated(t, "./myapp", "download", "--tag", "a", "--tag", "b", "src")
+	if !strings.Contains(out, "tag=[a b]") {
+		t.Fatalf("repeatable --tag: %s", out)
+	}
 }
 
 // TestNoEvalInGeneratedScript guards the "no eval of user input" criterion.
