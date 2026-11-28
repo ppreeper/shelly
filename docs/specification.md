@@ -417,7 +417,9 @@ overridable no-op hook (`src/normalize_input.sh`) for compatibility.
 1. Header line: `<name> - <help-summary>` unless `help_header_override` is set.
 2. `Usage: <name> <command> [options]`.
 3. Optional long description.
-4. **Commands** section, grouped by `group`. Private commands are hidden unless the
+4. **Commands** section, grouped by `group`. Each named group is printed as a
+   caption using the group text verbatim (e.g. `group: "Build"` prints `Build:`);
+   ungrouped commands print `Commands:`. Private commands are hidden unless the
    reveal env var is non-empty.
 5. **Arguments** section (root mode).
 6. **Options / Flags** section.

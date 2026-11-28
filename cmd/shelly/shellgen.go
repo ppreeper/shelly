@@ -346,7 +346,7 @@ func colorEcho(indent, colorName, text string) string {
 // writeCommandGrouping emits the grouped listing of a set of commands for a
 // usage function. Commands are grouped by their Group field, preserving
 // first-seen ordering; an empty group prints the generic "commands" caption and
-// named groups print the "group" caption (e.g. "Language Development Commands:").
+// named groups print the "group" caption verbatim (e.g. "Language Development:").
 // Private commands are listed only inside a reveal guard. indent prefixes each
 // emitted shell line (e.g. "  " for a top-level usage, "    " inside a block).
 func (cfg *ShellyCfg) writeCommandGrouping(b *strings.Builder, cmds []Command, indent string) {

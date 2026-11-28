@@ -674,14 +674,17 @@ func TestGroup(t *testing.T) {
 		t.Fatalf("shellGen: %v", err)
 	}
 	s := readGenerated(t, "mytool")
-	if !strings.Contains(s, "Build Commands") {
+	if !strings.Contains(s, "Build Commands:") {
 		t.Fatal("missing group caption in usage")
+	}
+	if strings.Contains(s, "Build Commands Commands:") {
+		t.Fatal("group caption must not be suffixed with \" Commands\"")
 	}
 }
 
 // TestNestedGroup: nested (parent command) usage groups its sub-commands,
 // matching the root usage behaviour. A parent's children with the same group
-// must be listed under a "<group> Commands:" caption rather than a flat list.
+// must be listed under a "<group>:" caption rather than a flat list.
 func TestNestedGroup(t *testing.T) {
 	dir := t.TempDir()
 	oldwd, _ := os.Getwd()
@@ -706,7 +709,7 @@ func TestNestedGroup(t *testing.T) {
 		t.Fatalf("shellGen: %v", err)
 	}
 	s := readGenerated(t, "mytool")
-	if !strings.Contains(s, "Language Development Commands:") {
+	if !strings.Contains(s, "Language Development:") {
 		t.Fatal("missing nested group caption in parent usage")
 	}
 	// The two grouped children must appear together inside the parent usage.

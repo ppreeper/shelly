@@ -444,7 +444,7 @@ Matching outer quotes are stripped and unknown flags are ignored.
 ```yaml
 commands:
   - name: build
-    group: "Build Commands"
+    group: "Build"
     help: Build the project
 
   - name: remote
