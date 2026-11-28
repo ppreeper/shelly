@@ -101,6 +101,9 @@ Rules:
   aliases take precedence over prefix aliases. A prefix alias MUST have a non-empty prefix
   and MUST NOT equal or shadow a sibling command name/alias; two prefix aliases on
   different commands where one is a prefix of the other are ambiguous.
+- `catch_all` MAY be a bool or a map. `true` enables catch-all with defaults; `false` is
+  equivalent to omitting the key. The map form accepts `label`, `help`, `required` and
+  `catch_help`.
 
 ### 2.3 Argument fields
 

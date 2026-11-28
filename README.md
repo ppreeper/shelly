@@ -477,6 +477,8 @@ commands:
     catch_all: true
 ```
 
+`catch_all: false` is the same as leaving the key out.
+
 ### Filters
 
 ```yaml
