@@ -49,6 +49,7 @@ var defaultMessages = map[string]string{
 	"invalid_subcommand":                    "invalid command: %s",
 	"too_many_arguments":                    "Error: too many arguments: %s",
 	"missing_required_flag":                 "missing required flag: %{name}",
+	"missing_flag_argument":                 "Error: %{name} requires an argument",
 	"missing_required_argument":             "missing required argument: %{name}",
 	"usage_error":                           "usage: %{usage}",
 	"disallowed_flag":                       "Error: %{name} must be one of: %{allowed}",

@@ -154,31 +154,78 @@ args:
 
 ### Flags
 
+Flags are **boolean** by default: when present they set their variable to `1`.
+Add `arg: <name>` to make a flag take a value.
+
+#### Boolean flags
+
 ```yaml
 flags:
-  - long: --output
-    short: -o
-    arg: file
-    default: out.txt
-    alias: --out            # additional single spelling
-    aliases: [-O, --outfile] # additional spellings (list)
-    help: Output file path
+  - long: --force
+    short: -f
+    help: Overwrite existing files   # $force = 1 when -f/--force is given
 
   - long: --verbose
     short: -v
-    repeatable: true   # -v -v -v increments a counter
-    help: Increase verbosity
-
-  - long: --format
-    arg: format
-    allowed: [json, yaml, text]
-    default: text
-    help: Output format
+    repeatable: true   # -v -v -v increments a counter ($verbose = 3)
 
   - long: --color
     short: -c
     negatable: true    # also accepts --no-color (unsets it)
     help: Enable colored output
+```
+
+Boolean flags never consume the next token: `--force build` leaves `build` as a
+positional argument.
+
+#### Value flags
+
+Add `arg:` and the flag consumes the next token (`--output out.txt`) or an inline
+value (`--output=out.txt`). `arg:` only names the value in help output — the
+variable is still derived from the flag name, so `--output` is `$output`.
+
+```yaml
+flags:
+  - long: --output
+    short: -o
+    arg: file                # without arg: this would be a boolean flag
+    default: out.txt         # used when the flag is omitted
+    alias: --out             # additional single spelling
+    aliases: [-O, --outfile] # additional spellings (list)
+    help: Output file path
+
+  - long: --format
+    arg: format
+    allowed: [json, yaml, text]   # rejected with exit 1 when not one of these
+    default: text
+    help: Output format
+
+  - long: --tag
+    arg: tag
+    repeatable: true   # --tag a --tag b -> "a b"
+    unique: true       # deduplicate values
+    help: Tag to apply
+```
+
+`default`, `default_list`, `allowed`, `validate`, `validate_list` and `unique`
+only apply to value flags. Using any of them without `arg:` is an error —
+`shelly validate` reports `flag "--format": allowed requires arg (add "arg: <name>"
+to declare a value flag)`, because without `arg:` the key has no meaning and the
+flag is generated as boolean.
+
+When a value flag is the last token on the line, the parser prints
+`Error: --format requires an argument` and exits 1.
+
+#### Flag relationships
+
+```yaml
+flags:
+  - long: --output
+    arg: file
+    help: Output file path
+
+  - long: --dry-run
+    help: Show what would be done
 
   - long: --with-deps
     help: Include dependencies

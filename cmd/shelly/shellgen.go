@@ -856,7 +856,7 @@ func (cfg *ShellyCfg) writeExamplesHelp(b *strings.Builder, n usageNode) {
 
 // writeFlagArms emits the case branches for every flag of cmd into b. It is
 // shared by the command parser and the root/dispatch flag loop.
-func writeFlagArms(b *strings.Builder, cmd Command, otherArgs string, conjoined bool) {
+func writeFlagArms(cfg *ShellyCfg, b *strings.Builder, cmd Command, otherArgs string, conjoined bool) {
 	for _, f := range cmd.Flags {
 		varName := flagVarName(f)
 		for _, name := range flagSpellings(f) {
@@ -871,10 +871,13 @@ func writeFlagArms(b *strings.Builder, cmd Command, otherArgs string, conjoined 
 						b.WriteString(fmt.Sprintf("      %s=*) %s=\"${1#*=}\"; shift ;;\n", name, varName))
 					}
 				}
+				// The space-separated form consumes $2, so fail cleanly when
+				// the flag is the last token instead of shifting past the end.
+				missing := cfg.m("missing_flag_argument", map[string]string{"name": name})
 				if f.Repeatable {
-					b.WriteString(fmt.Sprintf("      %s) %s=\"${%s} $2\"; %s=\"${%s# }\"; shift 2 ;;\n", name, varName, varName, varName, varName))
+					b.WriteString(fmt.Sprintf("      %s) if [ $# -lt 2 ]; then echo \"%s\" >&2; exit 1; fi; %s=\"${%s} $2\"; %s=\"${%s# }\"; shift 2 ;;\n", name, missing, varName, varName, varName, varName))
 				} else {
-					b.WriteString(fmt.Sprintf("      %s) %s=\"$2\"; shift 2 ;;\n", name, varName))
+					b.WriteString(fmt.Sprintf("      %s) if [ $# -lt 2 ]; then echo \"%s\" >&2; exit 1; fi; %s=\"$2\"; shift 2 ;;\n", name, missing, varName))
 				}
 			} else {
 				if f.Repeatable {
@@ -896,8 +899,8 @@ func writeFlagArms(b *strings.Builder, cmd Command, otherArgs string, conjoined 
 // so that help is only honoured before the first positional argument (matching
 // bashly). The exception is catch_help:true, where -h|--help is accumulated into
 // other_args wherever it appears.
-func writeFlagCases(b *strings.Builder, cmd Command, otherArgs string, conjoined bool) {
-	writeFlagArms(b, cmd, otherArgs, conjoined)
+func writeFlagCases(cfg *ShellyCfg, b *strings.Builder, cmd Command, otherArgs string, conjoined bool) {
+	writeFlagArms(cfg, b, cmd, otherArgs, conjoined)
 	if cmd.CatchAll != nil && cmd.CatchAll.CatchHelp {
 		b.WriteString(fmt.Sprintf("      -h|--help) %s=\"${%s} $1\"; shift ;;\n", otherArgs, otherArgs))
 	}
@@ -1214,7 +1217,7 @@ func (cfg *ShellyCfg) generateParser(cmd Command, dispatch bool, usageFunc, disp
 		b.WriteString("    case \"$_parse_key\" in\n")
 	}
 
-	writeFlagCases(&b, cmd, otherArgs, cfg.conjoinedFlagArgs())
+	writeFlagCases(cfg, &b, cmd, otherArgs, cfg.conjoinedFlagArgs())
 
 	// compact short flags: expand a combined group (-abc) into -a -b -c and
 	// re-queue the individual flags for the loop to parse. The pattern requires
@@ -1547,7 +1550,7 @@ func writeCommandFunctions(f io.Writer, cfg *ShellyCfg, cmds []Command, parent c
 			for _, v := range cmd.Variables {
 				invokes += fmt.Sprintf("  %s=\"%s\"\n", v.Name, v.Value)
 			}
-			fullBody := fmt.Sprintf("  _inspect_cmd=%s\n", funcBase) + invokes + cfg.indentBody(cleanBody)
+			fullBody := fmt.Sprintf("  _inspect_cmd=\"%s\"\n", funcBase) + invokes + cfg.indentBody(cleanBody)
 
 			// per-command env var + dep checks
 			envCheckCmd := cfg.generateEnvCheck(cmd.EnvironmentVariables)
@@ -1707,7 +1710,7 @@ func (cfg *ShellyCfg) generateInspectArgs() string {
 	b.WriteString("      printf '%s\\n' \"args:\"\n")
 	b.WriteString("      _is_head=1\n")
 	b.WriteString("    fi\n")
-	b.WriteString("    printf -- '- ${args[%s]} = %s\\n' \"$_is_k\" \"$_is_v\"\n")
+	b.WriteString("    printf -- '- %s = %s\\n' \"\\${args[$_is_k]}\" \"$_is_v\"\n")
 	b.WriteString("  done\n")
 	b.WriteString("  if [ -z \"$_is_head\" ]; then\n")
 	b.WriteString("    printf '%s\\n' \"args: none\"\n")
@@ -1721,7 +1724,7 @@ func (cfg *ShellyCfg) generateInspectArgs() string {
 	b.WriteString("      printf '%s\\n' \"\" \"deps:\"\n")
 	b.WriteString("      _id_head=1\n")
 	b.WriteString("    fi\n")
-	b.WriteString("    printf -- '- ${deps[%s]} = %s\\n' \"$_id_k\" \"$_id_v\"\n")
+	b.WriteString("    printf -- '- %s = %s\\n' \"\\${deps[$_id_k]}\" \"$_id_v\"\n")
 	b.WriteString("  done\n")
 	b.WriteString("}\n\n")
 
@@ -1770,10 +1773,10 @@ func (cfg *ShellyCfg) generateInspectArgs() string {
 
 	b.WriteString("_inspect_other_section() {\n")
 	b.WriteString("  printf '%s\\n' \"\" \"other_args:\"\n")
-	b.WriteString("  printf -- '- ${other_args[*]} = %s\\n' \"$1\"\n")
+	b.WriteString("  printf -- '- %s = %s\\n' \"\\${other_args[*]}\" \"$1\"\n")
 	b.WriteString("  _io_i=0\n")
 	b.WriteString("  for _io_a in $1; do\n")
-	b.WriteString("    printf -- '- ${other_args[%s]} = %s\\n' \"$_io_i\" \"$_io_a\"\n")
+	b.WriteString("    printf -- '- %s = %s\\n' \"\\${other_args[$_io_i]}\" \"$_io_a\"\n")
 	b.WriteString("    _io_i=$((_io_i + 1))\n")
 	b.WriteString("  done\n")
 	b.WriteString("}\n\n")
@@ -1897,7 +1900,7 @@ func (cfg *ShellyCfg) generateInspectArgs() string {
 	}
 
 	if len(cfg.Commands) == 0 {
-		// root-only mode: `_inspect_cmd=root` is set by root_command().
+		// root-only mode: `_inspect_cmd="root"` is set by root_command().
 		writeCollector("root", rootCtx.flags, rootCtx.args, rootCtx.deps)
 	}
 
@@ -2290,7 +2293,7 @@ func (cfg *ShellyCfg) shellGenBody(f io.Writer) error {
 			invokes = fmt.Sprintf("  %s_usage\n  return 0\n", cfg.funcAppName())
 		}
 		cfg.writeMarker(f, "# :command.root\n")
-		write(f, fmt.Sprintf("root_command() {\n  _inspect_cmd=root\n%s%s\n}\n\n", invokes, rootBodyContent))
+		write(f, fmt.Sprintf("root_command() {\n  _inspect_cmd=\"root\"\n%s%s\n}\n\n", invokes, rootBodyContent))
 	} else {
 		writeCommandFunctions(f, cfg, cfg.Commands, cmdPath{})
 	}
@@ -2380,7 +2383,7 @@ func (cfg *ShellyCfg) shellGenBody(f io.Writer) error {
 	runBuilder.WriteString("    case \"$1\" in\n")
 	runBuilder.WriteString("      --version) version_command; return 0 ;;\n")
 	runBuilder.WriteString(fmt.Sprintf("      -h|--help) long_usage=yes; %s_usage; return 0 ;;\n", cfg.funcAppName()))
-	writeFlagArms(&runBuilder, Command{Name: cfg.funcAppName(), Flags: cfg.Flags}, cfg.otherArgsVar(), cfg.conjoinedFlagArgs())
+	writeFlagArms(cfg, &runBuilder, Command{Name: cfg.funcAppName(), Flags: cfg.Flags}, cfg.otherArgsVar(), cfg.conjoinedFlagArgs())
 	runBuilder.WriteString("      --) shift; break ;;\n")
 	runBuilder.WriteString(fmt.Sprintf("      -*) echo \"%s\" >&2; exit 1 ;;\n", cfg.m("invalid_flag", nil, "$1")))
 	runBuilder.WriteString("      *) break ;;\n")
@@ -2757,6 +2760,44 @@ func (cfg *ShellyCfg) validateSemantics() []string {
 		}
 	}
 
+	// check value-only keys on flags owned by cmdName ("" = root). allowed,
+	// validate(_list) and unique are silently ignored at generation time when
+	// arg: is missing, and default(_list) overwrites a boolean's "1"; together
+	// they almost always mean a forgotten arg:.
+	checkValueKeys := func(cmdName string, flags []Flag) {
+		loc := ""
+		if cmdName != "" {
+			loc = fmt.Sprintf("command %q: ", cmdName)
+		}
+		for _, f := range flags {
+			if f.Arg != "" {
+				continue
+			}
+			var keys []string
+			if f.Default != "" {
+				keys = append(keys, "default")
+			}
+			if len(f.DefaultList) > 0 {
+				keys = append(keys, "default_list")
+			}
+			if len(f.Allowed) > 0 {
+				keys = append(keys, "allowed")
+			}
+			if f.Validate != "" {
+				keys = append(keys, "validate")
+			}
+			if len(f.ValidateList) > 0 {
+				keys = append(keys, "validate_list")
+			}
+			if f.Unique {
+				keys = append(keys, "unique")
+			}
+			for _, k := range keys {
+				errs = append(errs, fmt.Sprintf("%sflag %q: %s requires arg (add \"arg: <name>\" to declare a value flag)", loc, flagDisplayName(f), k))
+			}
+		}
+	}
+
 	// check prefix-alias ambiguity among a group of sibling commands
 	type prefixOwner struct{ prefix, cmd string }
 	checkPrefix := func(cmds []Command) {
@@ -2820,6 +2861,7 @@ func (cfg *ShellyCfg) validateSemantics() []string {
 			}
 		}
 		checkNegatable(c.Name, c.Flags)
+		checkValueKeys(c.Name, c.Flags)
 		checkPrefix(c.Commands)
 		for _, sub := range c.Commands {
 			walk(sub)
@@ -2829,6 +2871,7 @@ func (cfg *ShellyCfg) validateSemantics() []string {
 		walk(c)
 	}
 	checkNegatable("", cfg.Flags)
+	checkValueKeys("", cfg.Flags)
 	checkPrefix(cfg.Commands)
 
 	return errs

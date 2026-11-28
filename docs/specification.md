@@ -198,6 +198,11 @@ Given a flag with `long: --output` and/or `short: -o`:
 - The value is the flag's argument (`$arg`) for value flags, `1` for booleans, or an
   integer counter for repeatable booleans.
 
+A flag is a value flag only when `arg:` is set. Value-only keys MUST be rejected by
+`shelly validate` on a flag without `arg:`: `allowed`, `validate`, `validate_list` and
+`unique` are otherwise silently ignored at generation time, and `default`/`default_list`
+overwrite the boolean's `1` with a value the flag can never produce.
+
 These names are plain shell scalars, e.g. `$output`, `$dry_run`, `$f`.
 
 ### 3.2 Argument variables
@@ -331,6 +336,12 @@ For each flag, emit a branch for every spelling and form:
 | boolean | set var to `1`; shift once |
 | repeatable boolean | increment counter; shift once |
 | repeatable value | append `"$2"` to the space-delimited string; shift twice |
+
+The `--long value` and `-s value` forms MUST first check that a value token is
+present. When the flag is the last token, print the `missing_flag_argument`
+message (`Error: <flag> requires an argument`) to stderr and `exit 1` instead of
+shifting past the end of the argument vector. An empty inline value
+(`--long=`) is accepted as an empty string.
 
 `-h`/`--help` MUST print usage. With `catch_help: true` on a catch-all command, it MUST
 instead be appended to `other_args` and parsing MUST continue.
