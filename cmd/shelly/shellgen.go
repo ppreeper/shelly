@@ -64,6 +64,16 @@ func (cfg *ShellyCfg) shellGenCommands() {
 	}
 }
 
+// hasRootCommand reports whether a top-level command with the given name exists.
+func (cfg *ShellyCfg) hasRootCommand(name string) bool {
+	for _, c := range cfg.Commands {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // readSrcOrDefault reads <source_dir>/<name> if it exists, else returns def.
 func (cfg *ShellyCfg) readSrcOrDefault(name, def string) string {
 	p := filepath.Join(cfg.sourceDir(), name)
@@ -2019,6 +2029,15 @@ func (cfg *ShellyCfg) shellGenBody(f io.Writer) error {
 		cfg.DisableViewMarkers = true
 	}
 
+	// The builtin --version implementation is version_command(), whose body
+	// file is src/version_command.sh. A root command named "version" (e.g.
+	// `fj version`) claims both of those names, so move the builtin aside
+	// instead of splicing the command body into the --version handler.
+	versionFunc := "version_command"
+	if cfg.hasRootCommand("version") {
+		versionFunc = "_shelly_version_command"
+	}
+
 	// load message-string overrides (src/shelly-strings.yml)
 	if err := cfg.loadStrings(); err != nil {
 		return err
@@ -2158,9 +2177,14 @@ func (cfg *ShellyCfg) shellGenBody(f io.Writer) error {
 	}
 
 	// version_command
-	versionDef := "version_command() {\n  echo \"$version\"\n}\n"
+	versionDef := versionFunc + "() {\n  echo \"$version\"\n}\n"
 	cfg.writeMarker(f, "# :command.version_command\n")
-	write(f, cfg.readSrcOrDefault("version_command.sh", versionDef)+"\n\n")
+	if versionFunc == "version_command" {
+		// src/version_command.sh overrides the builtin (bashly parity). When a
+		// `version` command exists that file belongs to the command instead.
+		versionDef = cfg.readSrcOrDefault("version_command.sh", versionDef)
+	}
+	write(f, versionDef+"\n\n")
 
 	// deps_get — look up a resolved dependency path by name
 	if helper := cfg.generateDepsHelper(cfg.collectDependencies()); helper != "" {
@@ -2381,7 +2405,7 @@ func (cfg *ShellyCfg) shellGenBody(f io.Writer) error {
 	// command word is an "invalid option".
 	runBuilder.WriteString("  while [ $# -gt 0 ]; do\n")
 	runBuilder.WriteString("    case \"$1\" in\n")
-	runBuilder.WriteString("      --version) version_command; return 0 ;;\n")
+	runBuilder.WriteString(fmt.Sprintf("      --version) %s; return 0 ;;\n", versionFunc))
 	runBuilder.WriteString(fmt.Sprintf("      -h|--help) long_usage=yes; %s_usage; return 0 ;;\n", cfg.funcAppName()))
 	writeFlagArms(cfg, &runBuilder, Command{Name: cfg.funcAppName(), Flags: cfg.Flags}, cfg.otherArgsVar(), cfg.conjoinedFlagArgs())
 	runBuilder.WriteString("      --) shift; break ;;\n")

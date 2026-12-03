@@ -6204,3 +6204,86 @@ commands:
 		t.Fatalf("expected font arg reported for beta:\n%s", out)
 	}
 }
+
+// TestVersionCommandName: a root command may be named "version" (e.g. `fj
+// version`). Its body file and function are src/version_command.sh and
+// version_command(), so the builtin --version handler must move to
+// _shelly_version_command() and must not splice the command body at top level.
+func TestVersionCommandName(t *testing.T) {
+	dir := t.TempDir()
+	oldwd, _ := os.Getwd()
+	defer os.Chdir(oldwd)
+	os.Chdir(dir)
+	os.MkdirAll("src", 0o755)
+
+	cfg := &ShellyCfg{
+		Name:     "myapp",
+		Version:  "0.1.0",
+		Commands: []Command{{Name: "version"}},
+	}
+	cfg.shellGenCommands()
+	if _, err := os.Stat("src/version_command.sh"); err != nil {
+		t.Fatalf("expected src/version_command.sh scaffold for the version command: %v", err)
+	}
+	if err := cfg.shellGen(); err != nil {
+		t.Fatalf("shellGen: %v", err)
+	}
+	s := readGenerated(t, "myapp")
+
+	if strings.Contains(s, "_shelly_version_command() {\n  echo \"# This file is located at") {
+		t.Fatal("command body must not be spliced into the builtin --version handler")
+	}
+	if !strings.Contains(s, "_shelly_version_command() {\n  echo \"$version\"\n}") {
+		t.Fatal("missing builtin _shelly_version_command")
+	}
+	if !strings.Contains(s, "--version) _shelly_version_command; return 0 ;;") {
+		t.Fatal("--version must call the renamed builtin")
+	}
+	if !strings.Contains(s, "version) version_command \"$@\" ;;") {
+		t.Fatal("version command must still be dispatched to version_command")
+	}
+
+	// The generated script must run cleanly: --version prints the version and
+	// `myapp version` reaches the command body.
+	out, err := exec.Command("sh", "./myapp", "--version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("run --version: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "0.1.0" {
+		t.Fatalf("--version output = %q, want 0.1.0", got)
+	}
+	out, err = exec.Command("sh", "./myapp", "version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("run version: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "src/version_command.sh") {
+		t.Fatalf("version command body did not run:\n%s", out)
+	}
+}
+
+// TestVersionCommandOverride: without a `version` command, src/version_command.sh
+// still overrides the builtin --version handler (bashly parity).
+func TestVersionCommandOverride(t *testing.T) {
+	dir := t.TempDir()
+	oldwd, _ := os.Getwd()
+	defer os.Chdir(oldwd)
+	os.Chdir(dir)
+	os.MkdirAll("src", 0o755)
+	os.WriteFile("src/version_command.sh", []byte("version_command() {\n  echo \"custom 9.9.9\"\n}\n"), 0o644)
+
+	cfg := &ShellyCfg{
+		Name:     "myapp",
+		Version:  "0.1.0",
+		Commands: []Command{{Name: "greet"}},
+	}
+	if err := cfg.shellGen(); err != nil {
+		t.Fatalf("shellGen: %v", err)
+	}
+	out, err := exec.Command("sh", "./myapp", "--version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("run --version: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "custom 9.9.9") {
+		t.Fatalf("version_command.sh override not used:\n%s", out)
+	}
+}
